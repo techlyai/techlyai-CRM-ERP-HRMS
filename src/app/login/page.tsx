@@ -32,11 +32,11 @@ export default function LoginPage() {
       <section className="relative hidden overflow-hidden bg-navy p-10 text-navy-foreground lg:flex lg:flex-col xl:p-14">
         <div
           aria-hidden
-          className="pointer-events-none absolute -left-32 -top-32 h-[520px] w-[520px] rounded-full bg-accent/20 blur-[120px]"
+          className="glow-drift-a pointer-events-none absolute -left-32 -top-32 h-[520px] w-[520px] rounded-full bg-accent/20 blur-[120px]"
         />
         <div
           aria-hidden
-          className="pointer-events-none absolute -bottom-40 -right-24 h-[560px] w-[560px] rounded-full bg-primary/25 blur-[130px]"
+          className="glow-drift-b pointer-events-none absolute -bottom-40 -right-24 h-[560px] w-[560px] rounded-full bg-primary/25 blur-[130px]"
         />
         {/* Signature: the Connect symbol, drawn large as two intersecting rings. */}
         <svg
@@ -119,7 +119,7 @@ export default function LoginPage() {
       </section>
 
       {/* Sign-in panel */}
-      <section className="relative flex items-center justify-center bg-background px-6 py-12 sm:px-10">
+      <section className="relative flex items-center justify-center px-6 py-12 sm:px-10">
         <ThemeToggle className="absolute right-4 top-4 text-muted-foreground" />
         <div className="w-full max-w-[380px]">
           <Logo variant="stacked" size={40} className="mb-10 w-full lg:hidden" />
