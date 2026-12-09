@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { context, grants, allowed, referencesFor, scopeOf } from "@/lib/database";
+import { context, grants, allowed, can, referencesFor, scopeOf } from "@/lib/database";
 import { moduleMap, type BusinessRecord, type Profile } from "@/lib/modules";
 import { ModuleList } from "@/components/module-list";
 import { AttendanceCard } from "@/components/attendance-card";
@@ -160,6 +160,11 @@ export default async function ModulePage({
       q={q}
       status={status}
       newRecord={searchParams.new === "1"}
+      login={
+        module === "employees" && can(profile, permissions, "users", "create")
+          ? { roles: profile.role === "super_admin" ? ["employee", "manager"] : ["employee"] }
+          : null
+      }
       prefill={
         module === "corrections" && /^[0-9a-f-]{36}$/i.test(searchParams.attendance || "")
           ? { attendance_id: searchParams.attendance! }
