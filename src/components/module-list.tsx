@@ -35,6 +35,7 @@ export function ModuleList({
   status,
   newRecord,
   prefill,
+  login = null,
   children,
 }: {
   module: string;
@@ -51,6 +52,8 @@ export function ModuleList({
   newRecord: boolean;
   /** Initial field values for a new record opened from a link. */
   prefill?: Record<string, string>;
+  /** Login roles this user may give when creating an employee record. */
+  login?: { roles: ("employee" | "manager")[] } | null;
   children?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -133,6 +136,7 @@ export function ModuleList({
               canAssign={canAssign}
               defaultOpen={newRecord}
               prefill={prefill}
+              login={login}
             />
           )}
         </div>

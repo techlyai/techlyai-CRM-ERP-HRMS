@@ -6,6 +6,7 @@ import {
   revokeSession,
   replacePassword,
   provisionUser,
+  provisionEmployee,
 } from "./auth";
 import { moduleMap, validateRecord, actions } from "./modules";
 import { loginIdentity, normalizePhone } from "./domain";
@@ -36,7 +37,7 @@ async function safely(fn: () => Promise<Result>): Promise<Result> {
       ok: false,
       error:
         e instanceof z.ZodError
-          ? e.errors.map((x) => `${x.path.join(".")}: ${x.message}`).join("; ")
+          ? e.errors.map((x) => (x.path.length ? `${x.path.join(".")}: ${x.message}` : x.message)).join("; ")
           : e instanceof Error
             ? e.message
             : "Request failed",
@@ -575,6 +576,67 @@ export async function createUser(input: {
     }
     revalidatePath("/");
     return { ok: true, id, message: password };
+  });
+}
+/**
+ * People & HRIS: creates the employee's HR record and their login together. The password is
+ * generated (shown once, changed at first sign-in) or set by the administrator.
+ */
+export async function createEmployeeWithLogin(input: {
+  title: string;
+  data: unknown;
+  role: string;
+  username?: string;
+  passwordMode: "auto" | "manual";
+  password?: string;
+  mustChangePassword?: boolean;
+}): Promise<Result & { userId?: string; employeeId?: string | null }> {
+  return safely(async () => {
+    const { db, token } = await context();
+    const data = validateRecord("employees", input.data) as Record<string, unknown>;
+    const name = z.string().trim().min(1, "Enter the employee's name").max(200).parse(input.title);
+    const phone = normalizePhone(String(data.phone || ""));
+    const email = normalizeEmail(String(data.email || ""));
+    const role = z.enum(["manager", "employee"]).parse(input.role);
+    const username = (input.username || "").trim().toLowerCase();
+    if (username && !/^[a-z][a-z0-9._-]{2,39}$/.test(username))
+      throw Error("Usernames start with a letter and use 3–40 lowercase letters, numbers, dots, dashes or underscores.");
+    const manual = z.enum(["auto", "manual"]).parse(input.passwordMode) === "manual";
+    const password = manual
+      ? strongPassword.parse(input.password || "")
+      : randomBytes(18).toString("base64url") + "Aa1!";
+    const created = await provisionEmployee(
+      token,
+      {
+        name,
+        phone,
+        email,
+        username,
+        role,
+        department: String(data.department || "") || undefined,
+        manager: data.manager_id ? uuid.parse(data.manager_id) : undefined,
+        password,
+        // A generated password is temporary; a chosen one is changed only if asked.
+        mustChangePassword: manual ? input.mustChangePassword !== false : true,
+      },
+      { title: name, data: { ...data, phone, email } },
+    );
+    // With a generated password, the welcome email carries an activation link (never the password).
+    if (email && !manual) {
+      const idSettings = await db.select<{ data: { welcome_email?: boolean } }>("employee_id_settings", "select=data&id=eq.1");
+      if (idSettings[0]?.data.welcome_email !== false)
+        await sendWelcomeInvite(created.userId).catch((e) =>
+          console.error(JSON.stringify({ event: "welcome_invite_failed", user: created.userId, message: e instanceof Error ? e.message : "Unknown" })),
+        );
+    }
+    revalidatePath("/");
+    return {
+      ok: true,
+      id: created.recordId,
+      userId: created.userId,
+      employeeId: created.employeeId,
+      message: manual ? undefined : password,
+    };
   });
 }
 export async function verifyAttachment(

@@ -72,6 +72,81 @@ body {
   font-feature-settings: "cv11", "ss01";
   margin: 0;
 }
+/* Animated workspace background: slow brand-colour glows behind all content.
+   Transform-only animation (GPU composited); still when reduced motion is requested. */
+.app-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.app-backdrop__glow {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  opacity: 0.32;
+  will-change: transform;
+}
+.dark .app-backdrop__glow {
+  opacity: 0.22;
+}
+.app-backdrop__glow--1 {
+  top: -18vmax;
+  left: -12vmax;
+  width: 55vmax;
+  height: 55vmax;
+  background: hsl(var(--primary));
+  animation: backdrop-drift-1 28s ease-in-out infinite alternate;
+}
+.app-backdrop__glow--2 {
+  bottom: -22vmax;
+  right: -14vmax;
+  width: 60vmax;
+  height: 60vmax;
+  background: hsl(var(--accent));
+  animation: backdrop-drift-2 34s ease-in-out infinite alternate;
+}
+.app-backdrop__glow--3 {
+  top: 30%;
+  left: 40%;
+  width: 34vmax;
+  height: 34vmax;
+  background: hsl(262 83% 66%);
+  opacity: 0.18;
+  animation: backdrop-drift-3 40s ease-in-out infinite alternate;
+}
+.app-backdrop__grid {
+  position: absolute;
+  inset: -64px;
+  background-image: radial-gradient(hsl(var(--foreground) / 0.07) 1px, transparent 1.4px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse at center, black 35%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse at center, black 35%, transparent 80%);
+  animation: backdrop-grid 60s linear infinite;
+}
+@keyframes backdrop-drift-1 {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(14vw, 10vh, 0) scale(1.12); }
+  100% { transform: translate3d(6vw, 22vh, 0) scale(0.95); }
+}
+@keyframes backdrop-drift-2 {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-16vw, -8vh, 0) scale(1.08); }
+  100% { transform: translate3d(-6vw, -20vh, 0) scale(1.15); }
+}
+@keyframes backdrop-drift-3 {
+  0% { transform: translate3d(0, 0, 0) scale(0.9); }
+  50% { transform: translate3d(-20vw, 12vh, 0) scale(1.15); }
+  100% { transform: translate3d(12vw, -14vh, 0) scale(1); }
+}
+@keyframes backdrop-grid {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(32px, 32px, 0); }
+}
+/* Glows on the sign-in panel drift too. */
+.glow-drift-a { animation: backdrop-drift-1 26s ease-in-out infinite alternate; }
+.glow-drift-b { animation: backdrop-drift-2 32s ease-in-out infinite alternate; }
 h1, h2, h3, .font-display {
   font-family: var(--font-poppins), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   letter-spacing: -0.01em;
@@ -181,6 +256,9 @@ button:focus-visible,
   body {
     background: white;
     color: black;
+  }
+  .app-backdrop {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
