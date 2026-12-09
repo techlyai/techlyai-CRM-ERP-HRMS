@@ -1,11 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Plus, X, Bold, Italic, List } from "lucide-react";
+import { Loader2, Plus, X, Bold, Italic, List, Eye, EyeOff, KeyRound, Copy, Check } from "lucide-react";
 import { moduleMap, type Profile, type BusinessRecord } from "@/lib/modules";
 import { localDate } from "@/lib/domain";
 import { toDateTimeLocal } from "@/lib/reminders";
-import { saveRecord } from "@/lib/actions";
+import { saveRecord, createEmployeeWithLogin } from "@/lib/actions";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent } from "./ui/dialog";
 import { uploadFile } from "./attachments";
@@ -25,6 +25,7 @@ export function RecordForm({
   defaultOpen = false,
   canAssign = false,
   prefill,
+  login = null,
 }: {
   module: string;
   people: Profile[];
@@ -33,6 +34,8 @@ export function RecordForm({
   defaultOpen?: boolean;
   canAssign?: boolean;
   prefill?: Record<string, string>;
+  /** New employee records can also create the person's login; roles this user may give. */
+  login?: { roles: ("employee" | "manager")[] } | null;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(defaultOpen);
@@ -45,6 +48,16 @@ export function RecordForm({
   const [progress, setProgress] = useState<{ sent: number; total: number } | null>(null);
   const [savedId, setSavedId] = useState<string>();
   const duplicateRequest = useRef(0);
+  // Login account created with a new employee record (People & HRIS).
+  const loginAvailable = module === "employees" && !record && Boolean(login?.roles.length);
+  const [createLogin, setCreateLogin] = useState(true);
+  const withLogin = loginAvailable && createLogin;
+  const [passwordMode, setPasswordMode] = useState<"auto" | "manual">("auto");
+  const [showPassword, setShowPassword] = useState(false);
+  const [username, setUsername] = useState("");
+  const usernameEdited = useRef(false);
+  const [credentials, setCredentials] = useState<{ id: string; name: string; login: string; password?: string; employeeId?: string | null } | null>(null);
+  const [copied, setCopied] = useState(false);
   const [lines, setLines] = useState<
     { item_id: string; quantity: number; unit_cost: number }[]
   >(
@@ -66,6 +79,12 @@ export function RecordForm({
       setProgress(null);
       setSavedId(undefined);
       setDuplicates(0);
+      setCredentials(null);
+      setCreateLogin(true);
+      setPasswordMode("auto");
+      setShowPassword(false);
+      setUsername("");
+      usernameEdited.current = false;
       duplicateRequest.current += 1;
       setLines(
         (record?.data.lines as typeof lines) || [
@@ -115,6 +134,64 @@ export function RecordForm({
               : `Create ${m.singular.toLowerCase()}`
           }
         >
+          {credentials ? (
+            <div className="mt-6 space-y-4 text-sm">
+              <p role="status" className="rounded-lg border border-success/30 bg-success/5 p-3 text-success">
+                {credentials.name}’s employee record and login are ready{credentials.employeeId ? ` · Employee ID ${credentials.employeeId}` : ""}.
+              </p>
+              <dl className="grid gap-3 rounded-xl border border-border p-4 sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs text-muted-foreground">Sign in with</dt>
+                  <dd className="mt-1 font-medium">{credentials.login}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Password</dt>
+                  <dd className="mt-1 flex flex-wrap items-center gap-2 font-medium">
+                    {credentials.password ? (
+                      <>
+                        <code className="rounded bg-muted px-1.5 py-0.5">{credentials.password}</code>
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(credentials.password || "");
+                            setCopied(true);
+                            setTimeout(() => setCopied(false), 2000);
+                          }}
+                        >
+                          {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? "Copied" : "Copy"}
+                        </button>
+                      </>
+                    ) : (
+                      "The password you set"
+                    )}
+                  </dd>
+                </div>
+              </dl>
+              <p className="text-xs text-muted-foreground">
+                {credentials.password
+                  ? "This temporary password is shown only once. Share it privately; the employee must choose a new one at first sign-in."
+                  : "Share the password privately. You can reset it later from Users & access."}
+              </p>
+              <div className="flex justify-end gap-3 border-t pt-5">
+                <Button type="button" variant="outline" onClick={() => { setCredentials(null); setOpen(false); router.refresh(); }}>
+                  Done
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    const id = credentials.id;
+                    setCredentials(null);
+                    setOpen(false);
+                    router.push(`/modules/${module}/${id}`);
+                    router.refresh();
+                  }}
+                >
+                  Open employee record
+                </Button>
+              </div>
+            </div>
+          ) : (
           <form
             className="mt-6"
             onSubmit={async (e) => {
@@ -143,7 +220,17 @@ export function RecordForm({
                       : undefined;
                   else data[field.key] = value;
                 }
-                const result = await saveRecord({
+                const result = withLogin
+                  ? await createEmployeeWithLogin({
+                      title: String(f.get("title")),
+                      data,
+                      role: String(f.get("login_role") || "employee"),
+                      username,
+                      passwordMode,
+                      password: passwordMode === "manual" ? String(f.get("login_password") || "") : undefined,
+                      mustChangePassword: f.get("login_must_change") === "on",
+                    })
+                  : await saveRecord({
                   module,
                   title: String(f.get("title")),
                   owner_id: String(f.get("owner_id") || record?.owner_id || ""),
@@ -178,7 +265,16 @@ export function RecordForm({
                       );
                     }
                   }
-                  if (uploaded) {
+                  if (uploaded && withLogin && result.id) {
+                    // Show the sign-in details once before leaving the form.
+                    setCredentials({
+                      id: result.id,
+                      name: String(f.get("title")),
+                      login: username || String(f.get("phone") || ""),
+                      password: result.message,
+                      employeeId: "employeeId" in result ? (result.employeeId as string | null) : null,
+                    });
+                  } else if (uploaded) {
                     setOpen(false);
                     router.push(`/modules/${module}/${result.id}`);
                     router.refresh();
@@ -196,7 +292,7 @@ export function RecordForm({
               className="grid min-w-0 gap-5 md:grid-cols-2"
             >
               <div className="md:col-span-2">
-                <label htmlFor="title">{m.singular} name / title *</label>
+                <label htmlFor="title">{withLogin ? "Employee full name *" : `${m.singular} name / title *`}</label>
                 <input
                   name="title"
                   id="title"
@@ -204,13 +300,27 @@ export function RecordForm({
                   required
                   maxLength={200}
                   placeholder={
-                    module === "eod"
-                      ? "Today’s progress"
-                      : `Name this ${m.singular.toLowerCase()}`
+                    withLogin
+                      ? "e.g. Priya Sharma"
+                      : module === "eod"
+                        ? "Today’s progress"
+                        : `Name this ${m.singular.toLowerCase()}`
                   }
+                  onChange={(e) => {
+                    // Suggest a username from the name until the admin types one.
+                    if (withLogin && !usernameEdited.current)
+                      setUsername(
+                        e.target.value
+                          .toLowerCase()
+                          .normalize("NFKD")
+                          .replace(/[^a-z0-9]+/g, ".")
+                          .replace(/^[^a-z]+|\.+$/g, "")
+                          .slice(0, 40),
+                      );
+                  }}
                 />
               </div>
-              {canAssign && (
+              {canAssign && !withLogin && (
                 <div>
                   <label htmlFor="owner_id">Responsible employee</label>
                   <select
@@ -231,6 +341,103 @@ export function RecordForm({
                     ))}
                   </select>
                 </div>
+              )}
+              {loginAvailable && (
+                <section aria-labelledby="login-title" className="space-y-4 rounded-xl border border-border p-4 md:col-span-2">
+                  <label className="mb-0 flex items-start gap-2.5 font-normal">
+                    <input type="checkbox" className="mt-0.5" checked={createLogin} onChange={(e) => setCreateLogin(e.target.checked)} />
+                    <span>
+                      <span id="login-title" className="flex items-center gap-1.5 text-sm font-semibold"><KeyRound size={14} /> Create a login for this employee</span>
+                      <span className="mt-0.5 block text-xs text-muted-foreground">
+                        They sign in with the username or the phone number below. The account and this record are created together, so attendance,
+                        leave, chat and every people list include them straight away.
+                      </span>
+                    </span>
+                  </label>
+                  {createLogin && (
+                    <div className="grid gap-4 border-t border-border pt-4 md:grid-cols-2">
+                      <div>
+                        <label htmlFor="login_username">Username</label>
+                        <input
+                          id="login_username"
+                          value={username}
+                          onChange={(e) => {
+                            usernameEdited.current = true;
+                            setUsername(e.target.value.toLowerCase());
+                          }}
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          maxLength={40}
+                          pattern="[a-z][a-z0-9._\-]{2,39}"
+                          title="3–40 lowercase letters, numbers, dots, dashes or underscores, starting with a letter"
+                          placeholder="Optional, e.g. priya.sharma"
+                        />
+                        <p className="mt-1 text-[11px] text-muted-foreground">Optional. The phone number always works for sign-in.</p>
+                      </div>
+                      <div>
+                        <label htmlFor="login_role">Access level</label>
+                        {login!.roles.length > 1 ? (
+                          <select id="login_role" name="login_role" defaultValue="employee">
+                            <option value="employee">Employee</option>
+                            <option value="manager">Admin</option>
+                          </select>
+                        ) : (
+                          <>
+                            <input id="login_role" value="Employee" readOnly disabled />
+                            <input type="hidden" name="login_role" value="employee" />
+                          </>
+                        )}
+                        <p className="mt-1 text-[11px] text-muted-foreground">Starts with the default permissions for this level.</p>
+                      </div>
+                      <fieldset className="md:col-span-2">
+                        <legend className="mb-2 text-sm font-medium">Password</legend>
+                        <div className="flex flex-wrap gap-x-6 gap-y-2">
+                          <label className="mb-0 flex items-center gap-2 whitespace-nowrap font-normal">
+                            <input type="radio" name="login_password_mode" checked={passwordMode === "auto"} onChange={() => setPasswordMode("auto")} />
+                            Generate automatically
+                          </label>
+                          <label className="mb-0 flex items-center gap-2 whitespace-nowrap font-normal">
+                            <input type="radio" name="login_password_mode" checked={passwordMode === "manual"} onChange={() => setPasswordMode("manual")} />
+                            Set it myself
+                          </label>
+                        </div>
+                        {passwordMode === "auto" ? (
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            A temporary password is shown once after saving. The employee must change it at first sign-in.
+                          </p>
+                        ) : (
+                          <div className="mt-3 space-y-2">
+                            <div className="relative max-w-md">
+                              <input
+                                name="login_password"
+                                type={showPassword ? "text" : "password"}
+                                autoComplete="new-password"
+                                required
+                                minLength={12}
+                                maxLength={128}
+                                aria-label="Password for the employee"
+                                className="pr-11"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowPassword(!showPassword)}
+                                aria-label={showPassword ? "Hide password" : "Show password"}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:text-foreground"
+                              >
+                                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                              </button>
+                            </div>
+                            <p className="text-[11px] text-muted-foreground">At least 12 characters with upper and lower case letters and a number.</p>
+                            <label className="mb-0 flex items-center gap-2 font-normal">
+                              <input type="checkbox" name="login_must_change" defaultChecked />
+                              Ask the employee to change this password at first sign-in
+                            </label>
+                          </div>
+                        )}
+                      </fieldset>
+                    </div>
+                  )}
+                </section>
               )}
               {record &&
                 !m.workflow &&
@@ -637,6 +844,7 @@ export function RecordForm({
               )}
             </div>
           </form>
+          )}
         </DialogContent>
       </Dialog>
     </>
