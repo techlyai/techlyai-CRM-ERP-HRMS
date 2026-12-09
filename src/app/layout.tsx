@@ -55,7 +55,16 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body>{children}</body>
+      <body>
+        {/* Decorative animated background behind every page. */}
+        <div className="app-backdrop" aria-hidden="true">
+          <div className="app-backdrop__grid" />
+          <div className="app-backdrop__glow app-backdrop__glow--1" />
+          <div className="app-backdrop__glow app-backdrop__glow--2" />
+          <div className="app-backdrop__glow app-backdrop__glow--3" />
+        </div>
+        {children}
+      </body>
     </html>
   );
 }

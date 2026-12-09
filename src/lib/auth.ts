@@ -128,6 +128,87 @@ export async function resetPasswordByAdmin(actorToken: string, userId: string) {
   });
   return password;
 }
+/**
+ * Creates an employee's login account and their HR record together, in one transaction:
+ * either both exist afterwards or neither does. The record is owned by the new account,
+ * so attendance, leave, people pickers and permissions all know the employee from then on.
+ */
+export async function provisionEmployee(
+  actorToken: string,
+  account: {
+    name: string;
+    phone: string;
+    email: string;
+    username: string;
+    role: string;
+    department?: string;
+    manager?: string;
+    password: string;
+    mustChangePassword: boolean;
+  },
+  record: { title: string; data: Record<string, unknown> },
+) {
+  const hash = await hashPassword(account.password);
+  return transaction(async (c) => {
+    const actor = await sessionProfile(c, actorToken);
+    if (!actor || actor.must_change_password) throw Error("Permission denied");
+    const placement = (
+      await c.query("select public.authorize_user_creation($1,$2,$3,$4) as p", [
+        actor.id,
+        account.role,
+        account.department || null,
+        account.manager || null,
+      ])
+    ).rows[0].p as { department: string | null; manager: string | null };
+    const taken = (
+      await c.query("select full_name from public.profiles where phone=$1", [account.phone])
+    ).rows[0];
+    if (taken)
+      throw Error(
+        `This phone number already has a login (${taken.full_name}). Use a different number, or add the HR record without a login.`,
+      );
+    if (account.username && (await c.query("select 1 from public.profiles where username=$1", [account.username])).rows.length)
+      throw Error("That username is already taken.");
+    if (account.email && (await c.query("select 1 from public.profiles where lower(email)=$1", [account.email])).rows.length)
+      throw Error("This email address is already in use by another user.");
+    const id = (
+      await c.query("insert into private.accounts(password_hash) values($1) returning id", [hash])
+    ).rows[0].id as string;
+    await c.query(
+      "insert into public.profiles(id,phone,full_name,role,department,manager_id,email,username,must_change_password) values($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+      [
+        id,
+        account.phone,
+        account.name,
+        account.role,
+        placement.department || account.department || null,
+        placement.manager || account.manager || null,
+        account.email || null,
+        account.username || null,
+        account.mustChangePassword,
+      ],
+    );
+    await c.query(
+      "insert into public.history(actor_id,action,snapshot) values($1,'User created',$2)",
+      [actor.id, JSON.stringify({ id, phone: account.phone, role: account.role, source: "employee record" })],
+    );
+    // The HR record is saved as the actor, under the same permission checks as any record.
+    await c.query("select set_config('app.user_id',$1,true)", [actor.id]);
+    await c.query("set local role techly_user");
+    const recordId = (
+      await c.query("select public.save_record('employees',$1,$2,$3) as id", [
+        record.title,
+        JSON.stringify(record.data),
+        id,
+      ])
+    ).rows[0].id as string;
+    await c.query("set local role techly_service");
+    const employeeId = (await c.query("select employee_id from public.profiles where id=$1", [id])).rows[0]
+      ?.employee_id as string | null;
+    return { userId: id, recordId, employeeId };
+  });
+}
+
 export async function provisionUser(
   actorToken: string,
   input: {
